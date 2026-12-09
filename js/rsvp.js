@@ -1,0 +1,236 @@
+(() => {
+  const App = (window.InvitacionApp = window.InvitacionApp || {});
+
+  const getBaseUrl = () => window.location.origin + window.location.pathname;
+
+  const postToAppsScript = (payload) =>
+    fetch(App.config.APPS_SCRIPT_URL, {
+      method: 'POST',
+      mode: 'no-cors',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify(payload),
+    });
+
+  const buildStatusQueryUrl = ({ invitado, telefono }) => {
+    const params = new URLSearchParams();
+    if (invitado) params.set('invitado', invitado);
+    if (telefono) params.set('tel', telefono);
+    return `${App.config.APPS_SCRIPT_URL}?${params.toString()}`;
+  };
+
+  const fetchGuestStatus = async (guestData) => {
+    const response = await fetch(buildStatusQueryUrl(guestData), { method: 'GET' });
+    if (!response.ok) return null;
+    return response.json();
+  };
+
+  const requireGuestData = () => {
+    const data = App.guest.getGuestData();
+    if (data.invitado || data.telefono) return data;
+
+    document.getElementById('guest-identity-box')?.classList.remove('hidden');
+    document.getElementById('guest-name-input')?.focus();
+    App.utils.showToast('Escribe tu nombre o WhatsApp arriba primero');
+    return null;
+  };
+
+  const withButtonsDisabled = async (buttons, task) => {
+    const activeButtons = buttons.filter(Boolean);
+    activeButtons.forEach((btn) => { btn.disabled = true; });
+    try {
+      await task();
+    } finally {
+      activeButtons.forEach((btn) => { btn.disabled = false; });
+    }
+  };
+
+  const updateRsvpButtonsStyle = (confirmacion) => {
+    const btnYes = document.getElementById('btn-rsvp-yes');
+    const btnNo = document.getElementById('btn-rsvp-no');
+    if (!btnYes || !btnNo) return;
+
+    btnYes.classList.remove('ring-2', 'ring-gold-200', 'opacity-55');
+    btnNo.classList.remove('ring-2', 'ring-coral-500', 'opacity-55');
+
+    if (confirmacion === 'Confirmado') {
+      btnYes.classList.add('ring-2', 'ring-gold-200');
+      btnNo.classList.add('opacity-55');
+    } else if (confirmacion === 'No asiste') {
+      btnNo.classList.add('ring-2', 'ring-coral-500');
+      btnYes.classList.add('opacity-55');
+    }
+  };
+
+  const applyGuestState = ({ invitado, confirmacion = 'Pendiente', pago = 'Pendiente' }) => {
+    const { escapeHtml } = App.utils;
+    const rsvpFeedback = document.getElementById('rsvp-feedback');
+    const paymentSection = document.getElementById('seccion-datos-pago');
+    const confirmPaymentSection = document.getElementById('seccion-confirmacion-pago');
+    const paymentFeedback = document.getElementById('payment-feedback');
+    const btnPay = document.getElementById('btn-register-payment');
+
+    updateRsvpButtonsStyle(confirmacion);
+
+    // 1. Estado de confirmación de asistencia
+    if (confirmacion === 'Confirmado') {
+      rsvpFeedback.classList.remove('hidden');
+      rsvpFeedback.innerHTML = `✅ <strong>¡Asistencia confirmada!</strong> Te esperamos${invitado ? `, ${escapeHtml(invitado)}` : ''}.`;
+    } else if (confirmacion === 'No asiste') {
+      rsvpFeedback.classList.remove('hidden');
+      rsvpFeedback.innerHTML = '📌 <strong>Respuesta registrada:</strong> Lamentamos que no puedas asistir esta vez.';
+    } else {
+      rsvpFeedback.classList.add('hidden');
+    }
+
+    // 2. Visibilidad de secciones de pago según confirmación y pago
+    const isDeclined = confirmacion === 'No asiste' && pago !== 'Pagado';
+    const isPaid = pago === 'Pagado';
+
+    paymentSection?.classList.toggle('hidden', isDeclined || isPaid);
+    confirmPaymentSection?.classList.toggle('hidden', isDeclined);
+
+    // 3. Estado del botón y mensaje de pago
+    if (isPaid) {
+      paymentFeedback.classList.remove('hidden');
+      paymentFeedback.innerHTML =
+        '💸 <strong>¡Pago y asistencia registrados!</strong> Tu lugar está asegurado. Si aún no envías tu captura, puedes hacerlo abajo.';
+      if (btnPay) {
+        btnPay.disabled = true;
+        btnPay.classList.add('opacity-70', 'cursor-default');
+        btnPay.innerHTML = '<span>✅ Pago registrado</span>';
+      }
+    } else {
+      paymentFeedback.classList.add('hidden');
+      if (btnPay) {
+        btnPay.disabled = false;
+        btnPay.classList.remove('opacity-70', 'cursor-default');
+        btnPay.innerHTML = '<span>💸 Ya realicé mi transferencia</span>';
+      }
+    }
+  };
+
+  const syncGuestStatusFromSheet = async () => {
+    const guestData = App.guest.getGuestData();
+    if (!guestData.invitado && !guestData.telefono) return;
+
+    try {
+      const result = await fetchGuestStatus(guestData);
+      if (!result?.found) return;
+
+      const resolvedName = result.invitado || guestData.invitado;
+      const resolvedPhone = result.telefono || guestData.telefono;
+
+      App.guest.applyGuestIdentity({ guest: resolvedName, phone: resolvedPhone });
+      applyGuestState({
+        invitado: resolvedName,
+        confirmacion: result.confirmacion,
+        pago: result.pago,
+      });
+    } catch {
+      // Si falla la consulta (sin red o doGet aún no publicado), la invitación sigue operando normal
+    }
+  };
+
+  const submitRsvp = async (valor) => {
+    const guestData = requireGuestData();
+    if (!guestData) return;
+
+    const buttons = [
+      document.getElementById('btn-rsvp-yes'),
+      document.getElementById('btn-rsvp-no'),
+    ];
+
+    await withButtonsDisabled(buttons, async () => {
+      try {
+        await postToAppsScript({
+          ...guestData,
+          accion: 'confirmacion',
+          valor,
+          baseUrl: getBaseUrl(),
+        });
+        App.guest.saveGuestIdentity(guestData);
+        const alreadyPaid = document.getElementById('btn-register-payment')?.textContent.includes('Pago registrado');
+        applyGuestState({
+          invitado: guestData.invitado,
+          confirmacion: valor,
+          pago: alreadyPaid ? 'Pagado' : 'Pendiente',
+        });
+        App.utils.showToast(valor === 'Confirmado' ? '¡Asistencia registrada!' : '¡Respuesta registrada!');
+      } catch {
+        App.utils.showToast('Error de conexión, intenta de nuevo');
+      }
+    });
+  };
+
+  const submitPayment = async () => {
+    const guestData = requireGuestData();
+    if (!guestData) return;
+
+    const btnPay = document.getElementById('btn-register-payment');
+    let succeeded = false;
+
+    await withButtonsDisabled([btnPay], async () => {
+      try {
+        await postToAppsScript({
+          ...guestData,
+          accion: 'pago',
+          valor: 'Pagado',
+          baseUrl: getBaseUrl(),
+        });
+        succeeded = true;
+      } catch {
+        App.utils.showToast('Error de conexión, intenta de nuevo');
+      }
+    });
+
+    if (succeeded) {
+      App.guest.saveGuestIdentity(guestData);
+      applyGuestState({
+        invitado: guestData.invitado,
+        confirmacion: 'Confirmado',
+        pago: 'Pagado',
+      });
+      App.utils.showToast('¡Pago registrado en la lista!');
+    }
+  };
+
+  const buildWhatsAppReceiptUrl = (invitado) => {
+    const nombre = invitado || '[Escribe tu nombre]';
+    const text = [
+      '¡Hola! ✨ Envío mi comprobante de pago de *$200* para el *Convivio de Fin de Año* (Red de Jóvenes 1ra IAFCJ).',
+      '',
+      `👤 *Nombre:* ${nombre}`,
+      '',
+      'Adjunto mi captura ☺️✨',
+    ].join('\n');
+
+    return `https://api.whatsapp.com/send?phone=${App.config.TREASURER_WA}&text=${encodeURIComponent(text)}`;
+  };
+
+  const openWhatsAppReceipt = () => {
+    const { invitado } = App.guest.getGuestData();
+    window.open(buildWhatsAppReceiptUrl(invitado), '_blank', 'noopener,noreferrer');
+  };
+
+  const initRsvpActions = () => {
+    const bindings = [
+      ['btn-rsvp-yes', () => submitRsvp('Confirmado')],
+      ['btn-rsvp-no', () => submitRsvp('No asiste')],
+      ['btn-register-payment', submitPayment],
+      ['btn-whatsapp-receipt', openWhatsAppReceipt],
+    ];
+
+    bindings.forEach(([id, handler]) => {
+      document.getElementById(id)?.addEventListener('click', handler);
+    });
+  };
+
+  App.rsvp = {
+    applyGuestState,
+    syncGuestStatusFromSheet,
+    submitRsvp,
+    submitPayment,
+    openWhatsAppReceipt,
+    initRsvpActions,
+  };
+})();

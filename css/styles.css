@@ -1,0 +1,85 @@
+body {
+  background: radial-gradient(circle at 50% 15%, #112d3d 0%, #081822 52%, #040c12 100%);
+  color: #ffffff;
+  min-height: 100vh;
+  overflow-x: hidden;
+}
+
+/* Título dorado metálico */
+.title-gold-3d {
+  background: linear-gradient(180deg, #fff3c4 0%, #f5c85c 48%, #d49b27 100%);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  filter: drop-shadow(0 3px 6px rgba(0, 0, 0, 0.78));
+}
+
+/* Tarjeta estética cartel invernal */
+.poster-card {
+  background: linear-gradient(180deg, rgba(13, 35, 48, 0.88) 0%, rgba(8, 24, 34, 0.95) 100%);
+  border: 1px solid rgba(245, 200, 92, 0.3);
+  box-shadow: 0 24px 60px -15px rgba(0, 0, 0, 0.85), inset 0 1px 0 rgba(254, 240, 195, 0.14);
+  backdrop-filter: blur(10px);
+}
+
+/* Banner dorado "¡Te esperamos!" */
+.esperamos-banner {
+  background: linear-gradient(180deg, #fff3cc 0%, #f8d47c 55%, #eab64d 100%);
+  border: 2px solid #fce08b;
+  box-shadow: 0 0 24px rgba(245, 200, 92, 0.45), inset 0 1px 2px rgba(255, 255, 255, 0.85);
+  color: #8f1f17;
+}
+
+/* Botones principales */
+.btn-gold {
+  background: linear-gradient(180deg, #f9d574 0%, #eab308 100%);
+  color: #081822;
+  box-shadow: 0 8px 20px -4px rgba(234, 179, 8, 0.4);
+  transition: transform 0.2s ease, filter 0.2s ease;
+}
+
+.btn-gold:hover:not(:disabled) {
+  filter: brightness(1.06);
+  transform: translateY(-1px);
+}
+
+.btn-coral {
+  background: linear-gradient(180deg, #e64a3b 0%, #a6251b 100%);
+  border: 1px solid rgba(245, 200, 92, 0.55);
+  color: #ffffff;
+  box-shadow: 0 8px 22px -4px rgba(230, 74, 59, 0.45);
+  transition: transform 0.2s ease, filter 0.2s ease;
+}
+
+.btn-coral:hover:not(:disabled) {
+  filter: brightness(1.08);
+  transform: translateY(-1px);
+}
+
+/* Destello de serie de luces */
+.bulb-glow {
+  animation: bulbTwinkle 2.8s infinite alternate ease-in-out;
+}
+
+.bulb-glow:nth-child(even) {
+  animation-delay: 1.2s;
+}
+
+@keyframes bulbTwinkle {
+  0% {
+    opacity: 0.65;
+    filter: drop-shadow(0 0 4px rgba(245, 200, 92, 0.5));
+  }
+  100% {
+    opacity: 1;
+    filter: drop-shadow(0 0 12px rgba(254, 240, 195, 0.95));
+  }
+}
+
+#snow-canvas {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 1;
+}
