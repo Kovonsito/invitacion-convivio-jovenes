@@ -4,9 +4,8 @@
 const SHEET_INVITADOS = 'Jóvenes 1ra. IAFCJ Tepic';
 const SHEET_RESUMEN = 'Resumen Convivio';
 
-// Opcional: Pega aquí la URL pública donde subas tu invitación (ej. "https://convivio-iafcj.vercel.app/")
-// Si la dejas vacía, también se detectará automáticamente cuando un invitado confirme desde la web.
-const INVITACION_WEB_URL = '';
+// URL pública donde está desplegada la invitación
+const INVITACION_WEB_URL = 'https://invitacion-convivio-jovenes.vercel.app/';
 
 // ============================================================================
 // FUNCIONES PURAS DE NORMALIZACIÓN Y BÚSQUEDA

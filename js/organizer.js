@@ -1,7 +1,14 @@
 (() => {
   const App = (window.InvitacionApp = window.InvitacionApp || {});
 
-  const getDefaultInvitationUrl = () => new URL('index.html', window.location.href).href;
+  const getDefaultInvitationUrl = () => {
+    const isPublicHttp =
+      /^https?:$/i.test(window.location.protocol) &&
+      !/localhost|127\.0\.0\.1/i.test(window.location.hostname);
+    return isPublicHttp
+      ? new URL('./', window.location.href).href
+      : App.config?.PUBLIC_URL || new URL('index.html', window.location.href).href;
+  };
 
   const buildPersonalizedUrl = (baseUrl, name, phone) => {
     const query = [
