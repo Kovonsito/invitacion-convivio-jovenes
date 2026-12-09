@@ -1,8 +1,6 @@
 (() => {
   const App = (window.InvitacionApp = window.InvitacionApp || {});
 
-  const getBaseUrl = () => window.location.origin + window.location.pathname;
-
   const postToAppsScript = async (payload) => {
     const response = await fetch(App.config.APPS_SCRIPT_URL, {
       method: 'POST',
@@ -154,7 +152,6 @@
           ...guestData,
           accion: 'confirmacion',
           valor,
-          baseUrl: getBaseUrl(),
         });
         App.guest.saveGuestIdentity(guestData);
         const alreadyPaid = document.getElementById('btn-register-payment')?.textContent.includes('Pago registrado');
@@ -183,7 +180,6 @@
           ...guestData,
           accion: 'pago',
           valor: 'Pagado',
-          baseUrl: getBaseUrl(),
         });
         succeeded = true;
       } catch {

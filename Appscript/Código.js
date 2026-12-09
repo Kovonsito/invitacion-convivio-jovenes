@@ -3,9 +3,60 @@
 // ============================================================================
 const SHEET_INVITADOS = 'Jóvenes 1ra. IAFCJ Tepic';
 const SHEET_RESUMEN = 'Resumen Convivio';
+const SHEET_CONFIG = 'Configuración';
 
-// URL pública donde está desplegada la invitación
-const INVITACION_WEB_URL = 'https://invitacion-convivio-jovenes.vercel.app/';
+// Rangos con nombre (fuente única de verdad, editables desde la hoja "Configuración")
+const NR_URL = 'URL_INVITACION';
+const NR_PLANTILLA = 'PLANTILLA_MENSAJE';
+
+// Valores iniciales: SOLO se usan para crear la hoja "Configuración" la primera vez.
+// Después de eso, edita la URL y el mensaje directamente en la hoja (no aquí).
+const DEFAULT_URL = 'https://invitacion-convivio-jovenes.vercel.app/';
+const DEFAULT_TEMPLATE = [
+  '¡Hola{nombre}! 👋',
+  '',
+  'Te invitamos con mucha alegría de parte de la Red de Jóvenes 1ra IAFCJ a nuestro *Convivio de Fin de Año* 🎄✨',
+  '',
+  '📅 *Fecha:* Sábado 12 de Diciembre del 2026',
+  '⏰ *Hora:* A partir de las 7:00 PM',
+  '📍 *Lugar:* Calle Brillante #14, Col. El Pedregal',
+  '🎁 *Dinámica:* Trae un regalo sorpresa para intercambio',
+  '🎉 *Tema:* ¡Navideño!',
+  '💵 *Cooperación:* $200 por persona',
+  '',
+  '🗓️ *Fecha límite de pago:* Viernes 11 de Diciembre. Esto nos permitirá tener el margen necesario para preparar todo con cariño y ofrecer lo mejor a cada uno de nuestros invitados.',
+  '',
+  '✨ *Abre tu invitación, confirma tu asistencia y consulta los datos de pago aquí:*',
+  '{enlace}',
+  '',
+  '📌 Esta invitación es personal. Si deseas invitar a un amigo, compárteme sus datos para hacerle llegar su invitación de forma personal.',
+  '',
+  '¡Esperamos contar contigo para celebrar juntos! 🙌',
+].join('\n');
+
+// Columnas de la hoja de invitados (1-based)
+const COL = {
+  CODIGO: 1,     // A: Country Code
+  PAIS: 2,       // B: Country
+  TELEFONO: 3,   // C: Phone
+  NOMBRE_GUARDADO: 4, // D: Saved Name
+  NOMBRE_PUBLICO: 5,  // E: Public Name
+  NOMBRE: 6,     // F: Nombre para Saludo (fórmula)
+  WHATSAPP: 7,   // G: Teléfono WhatsApp (fórmula)
+  ENLACE: 8,     // H: Enlace Invitación WhatsApp (fórmula)
+  ENVIO: 9,      // I: Estado Envío
+  CONFIRMACION: 10, // J: Confirmación
+  PAGO: 11,      // K: Pago ($200)
+  URL_WA: 12,    // L: URL de WhatsApp (fórmula auxiliar)
+};
+
+const ESTADO = {
+  PENDIENTE: 'Pendiente',
+  ENVIADO: 'Enviado',
+  CONFIRMADO: 'Confirmado',
+  NO_ASISTE: 'No asiste',
+  PAGADO: 'Pagado',
+};
 
 // ============================================================================
 // FUNCIONES PURAS DE NORMALIZACIÓN Y BÚSQUEDA
@@ -28,27 +79,35 @@ const formatPhoneDisplay = (tel) => {
 const jsonResponse = (payload) =>
   ContentService.createTextOutput(JSON.stringify(payload)).setMimeType(ContentService.MimeType.JSON);
 
-const parsePayload = (rawBody) => {
-  const data = JSON.parse(rawBody);
-  const invitadoOriginal = (data.invitado ?? '').toString().trim();
+const buildQuery = (invitado, telefono) => {
+  const invitadoOriginal = (invitado ?? '').toString().trim();
   return {
     invitadoOriginal,
     invitadoBusqueda: normalizeText(invitadoOriginal),
-    telefonoLimpio: cleanDigits(data.telefono),
-    accion: data.accion, // "confirmacion" o "pago"
-    valor: data.valor,   // "Confirmado", "No asiste" o "Pagado"
-    baseUrl: data.baseUrl || '',
+    telefonoLimpio: cleanDigits(telefono),
   };
 };
 
+const parsePayload = (rawBody) => {
+  const data = JSON.parse(rawBody);
+  return {
+    ...buildQuery(data.invitado, data.telefono),
+    accion: data.accion, // "confirmacion" o "pago"
+    valor: data.valor,   // "Confirmado", "No asiste" o "Pagado"
+  };
+};
+
+const rowHasGuestData = (row) =>
+  [row[COL.TELEFONO - 1], row[COL.NOMBRE_GUARDADO - 1], row[COL.NOMBRE_PUBLICO - 1]].some((v) => v !== '');
+
 /**
- * Busca la fila del invitado por teléfono (Col G = índice 6, últimos 10 dígitos)
- * o por Nombre para Saludo (Col F = índice 5). Devuelve número de fila (1-based) o -1.
+ * Busca la fila del invitado por teléfono (Col G, últimos 10 dígitos)
+ * o por Nombre para Saludo (Col F). Devuelve número de fila (1-based) o -1.
  */
 const findGuestRowNumber = (rows, { invitadoBusqueda, telefonoLimpio }) => {
   const matchIndex = rows.slice(1).findIndex((row) => {
-    const telFila = cleanDigits(row[6]);
-    const nomFila = normalizeText(row[5]);
+    const telFila = cleanDigits(row[COL.WHATSAPP - 1]);
+    const nomFila = normalizeText(row[COL.NOMBRE - 1]);
     const coincideTel = telefonoLimpio.length >= 10 && telFila.endsWith(telefonoLimpio.slice(-10));
     const coincideNom = invitadoBusqueda !== '' && nomFila === invitadoBusqueda;
     return coincideTel || coincideNom;
@@ -57,41 +116,56 @@ const findGuestRowNumber = (rows, { invitadoBusqueda, telefonoLimpio }) => {
   return matchIndex === -1 ? -1 : matchIndex + 2;
 };
 
+const readGuestRows = (sheet) => sheet.getRange(1, 1, Math.max(sheet.getLastRow(), 1), COL.PAGO).getValues();
+
 // ============================================================================
-// 1. WEBHOOK GET: Consulta el estado actual del invitado en la hoja
+// ESTADO "ENVIADO" (COLUMNA I)
+// ============================================================================
+/**
+ * Cambia la Columna I a "Enviado" solo si sigue en "Pendiente" (o vacía).
+ * Nunca retrocede un estado ya marcado.
+ */
+const markAsSent = (sheet, rowNumber) => {
+  if (rowNumber < 2) return false;
+  const cell = sheet.getRange(rowNumber, COL.ENVIO);
+  const current = cell.getValue();
+  if (current !== '' && current !== ESTADO.PENDIENTE) return false;
+  cell.setValue(ESTADO.ENVIADO);
+  return true;
+};
+
+// ============================================================================
+// 1. WEBHOOK GET: Consulta el estado del invitado (y marca la invitación como recibida)
 // ============================================================================
 function doGet(e) {
   try {
     const params = e?.parameter || {};
-    const invitadoOriginal = (params.invitado || params.nombre || '').toString().trim();
-    const query = {
-      invitadoOriginal,
-      invitadoBusqueda: normalizeText(invitadoOriginal),
-      telefonoLimpio: cleanDigits(params.tel || params.telefono),
-    };
+    const query = buildQuery(params.invitado || params.nombre, params.tel || params.telefono);
 
     if (!query.invitadoBusqueda && !query.telefonoLimpio) {
       return jsonResponse({ status: 'ok', found: false });
     }
 
-    const ss = SpreadsheetApp.getActiveSpreadsheet();
-    const sheet = ss.getSheetByName(SHEET_INVITADOS);
-    const rows = sheet.getRange(1, 1, sheet.getLastRow(), 11).getValues();
+    const sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(SHEET_INVITADOS);
+    const rows = readGuestRows(sheet);
     const rowNumber = findGuestRowNumber(rows, query);
 
     if (rowNumber === -1) {
       return jsonResponse({ status: 'ok', found: false });
     }
 
+    // Si la persona abrió su enlace personalizado, la invitación ya le llegó → "Enviado"
+    markAsSent(sheet, rowNumber);
+
     const row = rows[rowNumber - 1];
     return jsonResponse({
       status: 'ok',
       found: true,
       fila: rowNumber,
-      invitado: (row[5] || row[3] || '').toString().trim(),
-      telefono: cleanDigits(row[6]),
-      confirmacion: (row[9] || 'Pendiente').toString().trim(),
-      pago: (row[10] || 'Pendiente').toString().trim(),
+      invitado: (row[COL.NOMBRE - 1] || row[COL.NOMBRE_GUARDADO - 1] || '').toString().trim(),
+      telefono: cleanDigits(row[COL.WHATSAPP - 1]),
+      confirmacion: (row[COL.CONFIRMACION - 1] || ESTADO.PENDIENTE).toString().trim(),
+      pago: (row[COL.PAGO - 1] || ESTADO.PENDIENTE).toString().trim(),
     });
   } catch (err) {
     return jsonResponse({ status: 'error', mensaje: err.toString() });
@@ -109,21 +183,20 @@ function doPost(e) {
     const payload = parsePayload(e.postData.contents);
     const ss = SpreadsheetApp.getActiveSpreadsheet();
     const sheet = ss.getSheetByName(SHEET_INVITADOS);
-    const baseUrl = resolveBaseInvitationUrl(payload.baseUrl);
 
-    const rows = sheet.getRange(1, 1, sheet.getLastRow(), 11).getValues();
+    const rows = readGuestRows(sheet);
     const existingRow = findGuestRowNumber(rows, payload);
-
-    const { rowNumber, isNew } = resolveGuestRow(sheet, rows, existingRow, payload, baseUrl);
+    const { rowNumber, isNew } = resolveGuestRow(ss, sheet, rows, existingRow, payload);
 
     if (rowNumber !== -1) {
       applyGuestAction(sheet, rowNumber, payload);
     }
 
     if (isNew) {
-      adecuarHojaCompleta();
+      updateSummaryDashboard(ss);
     }
 
+    SpreadsheetApp.flush();
     return jsonResponse({ status: 'ok', fila: rowNumber, nuevo: isNew });
   } catch (err) {
     return jsonResponse({ status: 'error', mensaje: err.toString() });
@@ -132,7 +205,7 @@ function doPost(e) {
   }
 }
 
-const resolveGuestRow = (sheet, rows, existingRow, payload, baseUrl) => {
+const resolveGuestRow = (ss, sheet, rows, existingRow, payload) => {
   if (existingRow !== -1) {
     fillMissingGuestData(sheet, existingRow, rows[existingRow - 1], payload);
     return { rowNumber: existingRow, isNew: false };
@@ -142,40 +215,87 @@ const resolveGuestRow = (sheet, rows, existingRow, payload, baseUrl) => {
     return { rowNumber: -1, isNew: false };
   }
 
-  const rowNumber = createGuestRow(sheet, payload.invitadoOriginal, payload.telefonoLimpio, baseUrl);
+  ensureConfig(ss);
+  const rowNumber = createGuestRow(sheet, payload.invitadoOriginal, payload.telefonoLimpio);
   return { rowNumber, isNew: true };
 };
 
 const fillMissingGuestData = (sheet, rowNumber, rowValues, { invitadoOriginal, telefonoLimpio }) => {
-  if (!rowValues[3] && invitadoOriginal) {
-    sheet.getRange(rowNumber, 4).setValue(invitadoOriginal); // Col D: Saved Name
+  if (!rowValues[COL.NOMBRE_GUARDADO - 1] && invitadoOriginal) {
+    sheet.getRange(rowNumber, COL.NOMBRE_GUARDADO).setValue(invitadoOriginal);
   }
-  if (!cleanDigits(rowValues[6]) && telefonoLimpio) {
-    sheet.getRange(rowNumber, 3).setValue(formatPhoneDisplay(telefonoLimpio)); // Col C: Phone
+  if (!cleanDigits(rowValues[COL.WHATSAPP - 1]) && telefonoLimpio) {
+    sheet.getRange(rowNumber, COL.TELEFONO).setValue(formatPhoneDisplay(telefonoLimpio));
   }
 };
 
+/**
+ * Escribe I, J y K en una sola operación por fila.
+ * - confirmacion → I: Enviado, J: valor recibido, K: se conserva
+ * - pago         → I: Enviado, J: Confirmado,     K: Pagado
+ */
 const applyGuestAction = (sheet, rowNumber, { accion, valor }) => {
-  if (accion === 'confirmacion') {
-    sheet.getRange(rowNumber, 9).setValue('Enviado'); // Columna I: Marca como enviada
-    sheet.getRange(rowNumber, 10).setValue(valor);    // Columna J: Confirmación
-    return;
-  }
-  if (accion === 'pago') {
-    sheet.getRange(rowNumber, 9).setValue('Enviado');     // Columna I: Marca como enviada
-    sheet.getRange(rowNumber, 10).setValue('Confirmado'); // Columna J: Asegura confirmación
-    sheet.getRange(rowNumber, 11).setValue(valor);        // Columna K: Pago ($200)
+  const range = sheet.getRange(rowNumber, COL.ENVIO, 1, 3);
+  const [, , pagoActual] = range.getValues()[0];
+
+  const nextValues = {
+    confirmacion: [ESTADO.ENVIADO, valor, pagoActual || ESTADO.PENDIENTE],
+    pago: [ESTADO.ENVIADO, ESTADO.CONFIRMADO, valor || ESTADO.PAGADO],
+  }[accion];
+
+  if (nextValues) {
+    range.setValues([nextValues]);
   }
 };
 
 // ============================================================================
-// 2. AUTOMATIZACIÓN AL EDITAR MANUALMENTE LA HOJA Y MENÚ PERSONALIZADO
+// 3. MENÚ, EDICIÓN MANUAL Y DETECCIÓN DE ENVÍO DESDE LA COLUMNA H
 // ============================================================================
 function onOpen() {
   SpreadsheetApp.getUi()
     .createMenu('🎄 Convivio IAFCJ')
     .addItem('Adecuar filas, fórmulas y tablero ahora', 'adecuarHojaCompleta')
+    .addItem('Marcar filas seleccionadas como "Enviado"', 'marcarSeleccionComoEnviado')
     .addToUi();
+}
+
+/**
+ * Se ejecuta al hacer clic en una celda. Si es un enlace de la Columna H
+ * ("📲 Enviar a ..."), marca automáticamente la Columna I como "Enviado".
+ * (Disparador simple: después de guardar el script, recarga la hoja una vez).
+ */
+function onSelectionChange(e) {
+  const range = e?.range;
+  if (!range || range.getNumRows() !== 1 || range.getNumColumns() !== 1) return;
+  if (range.getColumn() !== COL.ENLACE || range.getRow() < 2) return;
+
+  const sheet = range.getSheet();
+  if (sheet.getName() !== SHEET_INVITADOS) return;
+  if (range.getDisplayValue() === '') return;
+
+  markAsSent(sheet, range.getRow());
+}
+
+function marcarSeleccionComoEnviado() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const sheet = ss.getActiveSheet();
+  if (sheet.getName() !== SHEET_INVITADOS) {
+    ss.toast(`Selecciona filas en la hoja "${SHEET_INVITADOS}".`, '🎄 Convivio IAFCJ');
+    return;
+  }
+
+  const range = sheet.getActiveRange();
+  const firstRow = Math.max(range.getRow(), 2);
+  const lastRow = range.getLastRow();
+  if (lastRow < firstRow) return;
+
+  const envioRange = sheet.getRange(firstRow, COL.ENVIO, lastRow - firstRow + 1, 1);
+  const updated = envioRange
+    .getValues()
+    .map(([estado]) => [estado === '' || estado === ESTADO.PENDIENTE ? ESTADO.ENVIADO : estado]);
+  envioRange.setValues(updated);
+
+  ss.toast(`${updated.length} fila(s) revisadas.`, '🎄 Convivio IAFCJ');
 }
 
 function onEdit(e) {
@@ -186,24 +306,93 @@ function onEdit(e) {
   const row = e.range.getRow();
   const col = e.range.getColumn();
 
-  if (row >= 2 && col >= 3 && col <= 5) {
-    const baseUrl = resolveBaseInvitationUrl('');
-    ensureRowStructure(sheet, row, baseUrl);
-    updateSummaryDashboard(SpreadsheetApp.getActiveSpreadsheet());
+  if (row >= 2 && col >= COL.TELEFONO && col <= COL.NOMBRE_PUBLICO) {
+    const ss = SpreadsheetApp.getActiveSpreadsheet();
+    ensureConfig(ss);
+    ensureRowStructure(sheet, row);
+    updateSummaryDashboard(ss);
   }
 }
 
 // ============================================================================
-// 3. CREACIÓN Y ADECUACIÓN AUTOMÁTICA DE FILAS Y TABLERO
+// 4. HOJA "CONFIGURACIÓN": URL Y PLANTILLA DEL MENSAJE (FUENTE ÚNICA)
+// ============================================================================
+const ensureConfig = (ss) => {
+  if (ss.getRangeByName(NR_URL) && ss.getRangeByName(NR_PLANTILLA)) return;
+
+  const sheet = ss.getSheetByName(SHEET_CONFIG) || ss.insertSheet(SHEET_CONFIG);
+  const writeIfEmpty = (a1, value) => {
+    const cell = sheet.getRange(a1);
+    if (cell.getValue() === '') cell.setValue(value);
+    return cell;
+  };
+
+  sheet.getRange('A1:B1').setValues([['Parámetro', 'Valor']]).setFontWeight('bold');
+  sheet.getRange('A2:A5').setValues([
+    ['URL de la invitación'],
+    ['Plantilla del mensaje de WhatsApp'],
+    ['Comodines disponibles'],
+    ['Mensaje general (para compartir)'],
+  ]).setFontWeight('bold').setVerticalAlignment('top');
+
+  const urlCell = writeIfEmpty('B2', DEFAULT_URL);
+  const templateCell = writeIfEmpty('B3', DEFAULT_TEMPLATE);
+  sheet.getRange('B4').setValue(
+    '{nombre} → nombre del invitado (con espacio inicial)   •   {enlace} → enlace personalizado de su invitación'
+  );
+  sheet.getRange('B5').setFormula(
+    `=SUBSTITUTE(SUBSTITUTE(SUBSTITUTE(${NR_PLANTILLA}, "{nombre}", ""), "{enlace}", ${NR_URL}), "Esta invitación es personal. ", "")`
+  );
+
+  if (!ss.getRangeByName(NR_URL)) ss.setNamedRange(NR_URL, urlCell);
+  if (!ss.getRangeByName(NR_PLANTILLA)) ss.setNamedRange(NR_PLANTILLA, templateCell);
+
+  sheet.setColumnWidth(1, 240);
+  sheet.setColumnWidth(2, 620);
+  sheet.getRange('B3:B5').setWrap(true).setVerticalAlignment('top');
+};
+
+// ============================================================================
+// 5. FÓRMULAS DE CADA FILA (F, G, H y L)
+// ============================================================================
+/**
+ * L = URL de WhatsApp con el mensaje de la plantilla ya personalizado.
+ * H = Hipervínculo "📲 Enviar a ..." que reutiliza L (sin duplicar el texto).
+ */
+const buildRowFormulas = (r) => {
+  const formulaF =
+    `=IF(AND(D${r}<>"", LEFT(TRIM(D${r}),1)<>"+"), TRIM(D${r}), ` +
+    `IF(AND(E${r}<>"", LEFT(TRIM(E${r}),1)<>"+", TRIM(E${r})<>".", TRIM(E${r})<>"~"), TRIM(E${r}), ""))`;
+
+  const formulaG = `=REGEXREPLACE(TO_TEXT(C${r}), "[^0-9]", "")`;
+
+  const formulaH = `=IF(L${r}="", "", HYPERLINK(L${r}, "📲 Enviar a " & IF(F${r}<>"", F${r}, G${r})))`;
+
+  const formulaL =
+    `=IF(G${r}="", "", "https://api.whatsapp.com/send?phone=" & G${r} & "&text=" & ENCODEURL(` +
+    `SUBSTITUTE(SUBSTITUTE(${NR_PLANTILLA}, "{nombre}", IF(F${r}<>"", " " & F${r}, "")), ` +
+    `"{enlace}", ${NR_URL} & "?" & IF(F${r}<>"", "invitado=" & ENCODEURL(F${r}) & "&", "") & "tel=" & G${r})))`;
+
+  return { formulaF, formulaG, formulaH, formulaL };
+};
+
+const applyRowFormulas = (sheet, row) => {
+  const { formulaF, formulaG, formulaH, formulaL } = buildRowFormulas(row);
+  sheet.getRange(row, COL.NOMBRE, 1, 3).setFormulas([[formulaF, formulaG, formulaH]]);
+  sheet.getRange(row, COL.URL_WA).setFormula(formulaL);
+};
+
+// ============================================================================
+// 6. CREACIÓN Y ADECUACIÓN AUTOMÁTICA DE FILAS Y TABLERO
 // ============================================================================
 const copyRowStyleAndValidation = (sheet, sourceRow, targetRow) => {
-  const source = sheet.getRange(sourceRow, 1, 1, 12);
-  const target = sheet.getRange(targetRow, 1, 1, 12);
+  const source = sheet.getRange(sourceRow, 1, 1, COL.URL_WA);
+  const target = sheet.getRange(targetRow, 1, 1, COL.URL_WA);
   source.copyTo(target, SpreadsheetApp.CopyPasteType.PASTE_FORMAT, false);
   source.copyTo(target, SpreadsheetApp.CopyPasteType.PASTE_DATA_VALIDATION, false);
 };
 
-const createGuestRow = (sheet, nombre, telefonoLimpio, baseUrl) => {
+const createGuestRow = (sheet, nombre, telefonoLimpio) => {
   const prevRow = Math.max(sheet.getLastRow(), 2);
   const newRow = sheet.getLastRow() + 1;
 
@@ -221,101 +410,42 @@ const createGuestRow = (sheet, nombre, telefonoLimpio, baseUrl) => {
     '',
   ]]);
 
-  sheet.getRange(newRow, 9, 1, 3).setValues([['Pendiente', 'Pendiente', 'Pendiente']]);
-  applyRowFormulas(sheet, newRow, baseUrl);
+  sheet
+    .getRange(newRow, COL.ENVIO, 1, 3)
+    .setValues([[ESTADO.PENDIENTE, ESTADO.PENDIENTE, ESTADO.PENDIENTE]]);
+  applyRowFormulas(sheet, newRow);
 
   return newRow;
 };
 
-const ensureRowStructure = (sheet, row, baseUrl) => {
-  const values = sheet.getRange(row, 1, 1, 11).getValues()[0];
-  const hasData = [values[2], values[3], values[4]].some((v) => v !== '');
-  if (!hasData) return;
+const withRowDefaults = (row) => {
+  if (!rowHasGuestData(row)) return row;
+  const next = [...row];
+  const defaults = [
+    [COL.CODIGO, '+52'],
+    [COL.PAIS, 'Mexico'],
+    [COL.ENVIO, ESTADO.PENDIENTE],
+    [COL.CONFIRMACION, ESTADO.PENDIENTE],
+    [COL.PAGO, ESTADO.PENDIENTE],
+  ];
+  defaults
+    .filter(([col]) => next[col - 1] === '')
+    .forEach(([col, value]) => { next[col - 1] = value; });
+  return next;
+};
+
+const ensureRowStructure = (sheet, row) => {
+  const values = sheet.getRange(row, 1, 1, COL.PAGO).getValues()[0];
+  if (!rowHasGuestData(values)) return;
 
   if (row > 2) {
     copyRowStyleAndValidation(sheet, 2, row);
   }
 
-  const defaults = [
-    { col: 1, current: values[0], fallback: '+52' },
-    { col: 2, current: values[1], fallback: 'Mexico' },
-    { col: 9, current: values[8], fallback: 'Pendiente' },
-    { col: 10, current: values[9], fallback: 'Pendiente' },
-    { col: 11, current: values[10], fallback: 'Pendiente' },
-  ];
-
-  defaults
-    .filter(({ current }) => !current)
-    .forEach(({ col, fallback }) => sheet.getRange(row, col).setValue(fallback));
-
-  const formulas = sheet.getRange(row, 6, 1, 3).getFormulas()[0];
-  if (formulas.some((f) => !f)) {
-    applyRowFormulas(sheet, row, baseUrl);
-  }
-};
-
-const buildRowFormulas = (r, baseUrl) => {
-  const formulaF =
-    `=IF(AND(D${r}<>"", LEFT(TRIM(D${r}),1)<>"+"), TRIM(D${r}), ` +
-    `IF(AND(E${r}<>"", LEFT(TRIM(E${r}),1)<>"+", TRIM(E${r})<>".", TRIM(E${r})<>"~"), TRIM(E${r}), ""))`;
-
-  const formulaG = `=REGEXREPLACE(TO_TEXT(C${r}), "[^0-9]", "")`;
-
-  const bloqueLinkWeb = baseUrl
-    ? (() => {
-        const sep = baseUrl.includes('?') ? '&' : '?';
-        const exprUrl =
-          `"${baseUrl}"` +
-          ` & IF(OR(F${r}<>"", G${r}<>""), "${sep}", "")` +
-          ` & IF(F${r}<>"", "invitado=" & ENCODEURL(F${r}), "")` +
-          ` & IF(AND(F${r}<>"", G${r}<>""), "&", "")` +
-          ` & IF(G${r}<>"", "tel=" & ENCODEURL(G${r}), "")`;
-        return ` & CHAR(10) & CHAR(10) & "✨ *Abre tu invitación interactiva y confirma aquí:*" & CHAR(10) & ${exprUrl}`;
-      })()
-    : '';
-
-  const formulaH =
-    `=HYPERLINK("https://api.whatsapp.com/send?phone=" & G${r} & "&text=" & ENCODEURL(` +
-    `IF(F${r}<>"","¡Hola " & F${r} & "! 👋","¡Hola! 👋") & CHAR(10) & CHAR(10) & ` +
-    `"Te invitamos con mucha alegría de parte de la Red de Jóvenes 1ra IAFCJ a nuestro *Convivio de Fin de Año* 🎄✨" & CHAR(10) & CHAR(10) & ` +
-    `"📅 *Fecha:* Sábado 12 de Diciembre del 2026" & CHAR(10) & ` +
-    `"⏰ *Hora:* A partir de las 7:00 PM" & CHAR(10) & ` +
-    `"📍 *Lugar:* Calle Brillante #14, Col. El Pedregal" & CHAR(10) & ` +
-    `"🎁 *Dinámica:* Trae un regalo sorpresa para intercambio" & CHAR(10) & ` +
-    `"🎉 *Tema:* ¡Navideño!" & CHAR(10) & ` +
-    `"💵 *Cooperación:* $200 por persona" & CHAR(10) & ` +
-    `"🗓️ *Fecha límite de pago:* Viernes 11 de Diciembre (para tener margen de preparar todo lo necesario y ofrecer lo mejor a cada invitado)"` +
-    bloqueLinkWeb +
-    ` & CHAR(10) & CHAR(10) & "💳 *Datos de pago para la cooperación:*" & CHAR(10) & CHAR(10) & ` +
-    `"*Opción 1 - Mercado Pago W / Dimo®*" & CHAR(10) & ` +
-    `"• CLABE: 722969020192428986" & CHAR(10) & ` +
-    `"• Beneficiario: Michelle De La Torre Rosas" & CHAR(10) & ` +
-    `"• Institución: Mercado Pago W" & CHAR(10) & ` +
-    `"• Celular vinculado a Dimo®: 523112552421" & CHAR(10) & ` +
-    `"(Enviar comprobante de pago al 523112552421)" & CHAR(10) & CHAR(10) & ` +
-    `"*Opción 2 - BanCoppel*" & CHAR(10) & ` +
-    `"• Tarjeta: 4169160649804771" & CHAR(10) & ` +
-    `"• Beneficiario: Alma Daniela Coutiño" & CHAR(10) & ` +
-    `"• Institución: BanCoppel" & CHAR(10) & CHAR(10) & ` +
-    `"¡Esperamos contar contigo para celebrar juntos! 🙌" & CHAR(10) & CHAR(10) & ` +
-    `"📌 _Nota: Esta invitación es personal. Si gustas invitar a alguien más, compárteme sus datos para hacerle llegar su invitación de forma personal._"` +
-    `), "📲 Enviar a " & IF(F${r}<>"", F${r}, G${r}))`;
-
-  const formulaL =
-    `="https://api.whatsapp.com/send?phone=" & G${r} & "&text=" & ENCODEURL(` +
-    `"¡Hola" & IF(F${r}<>"", " " & F${r}, "") & "! 👋 Te invito personalmente al *Convivio de Fin de Año* (Red de Jóvenes 1ra IAFCJ) este Sábado 12 de Dic, 7:00 PM en Calle Brillante #14, Col. El Pedregal. Trae regalo sorpresa para intercambio, tema navideño, cooperación $200."` +
-    (baseUrl ? bloqueLinkWeb : ' & " Confírmame si asistes."') +
-    `)`;
-
-  return { formulaF, formulaG, formulaH, formulaL };
-};
-
-const applyRowFormulas = (sheet, row, baseUrl) => {
-  const { formulaF, formulaG, formulaH, formulaL } = buildRowFormulas(row, baseUrl);
-  sheet.getRange(row, 6).setFormula(formulaF);
-  sheet.getRange(row, 7).setFormula(formulaG);
-  sheet.getRange(row, 8).setFormula(formulaH);
-  sheet.getRange(row, 12).setFormula(formulaL);
+  const next = withRowDefaults(values);
+  sheet.getRange(row, COL.CODIGO, 1, 2).setValues([next.slice(0, 2)]);
+  sheet.getRange(row, COL.ENVIO, 1, 3).setValues([next.slice(COL.ENVIO - 1, COL.PAGO)]);
+  applyRowFormulas(sheet, row);
 };
 
 function adecuarHojaCompleta() {
@@ -323,32 +453,42 @@ function adecuarHojaCompleta() {
   const sheet = ss.getSheetByName(SHEET_INVITADOS);
   if (!sheet) return;
 
-  const baseUrl = resolveBaseInvitationUrl('');
-  const lastRow = Math.max(sheet.getLastRow(), 2);
+  ensureConfig(ss);
 
+  const lastRow = sheet.getLastRow();
   if (lastRow >= 2) {
+    const total = lastRow - 1;
+
+    // 1. Listas desplegables en I, J y K hasta la última fila
     const buildListRule = (options) =>
       SpreadsheetApp.newDataValidation().requireValueInList(options, true).setAllowInvalid(false).build();
 
-    const validationColumns = [
-      { col: 9, options: ['Pendiente', 'Enviado'] },
-      { col: 10, options: ['Pendiente', 'Confirmado', 'No asiste'] },
-      { col: 11, options: ['Pendiente', 'Pagado'] },
-    ];
-
-    validationColumns.forEach(({ col, options }) => {
-      sheet.getRange(2, col, lastRow - 1, 1).setDataValidation(buildListRule(options));
+    [
+      { col: COL.ENVIO, options: [ESTADO.PENDIENTE, ESTADO.ENVIADO] },
+      { col: COL.CONFIRMACION, options: [ESTADO.PENDIENTE, ESTADO.CONFIRMADO, ESTADO.NO_ASISTE] },
+      { col: COL.PAGO, options: [ESTADO.PENDIENTE, ESTADO.PAGADO] },
+    ].forEach(({ col, options }) => {
+      sheet.getRange(2, col, total, 1).setDataValidation(buildListRule(options));
     });
 
-    Array.from({ length: lastRow - 1 }, (_, idx) => idx + 2).forEach((row) => {
-      ensureRowStructure(sheet, row, baseUrl);
-      if (baseUrl) {
-        applyRowFormulas(sheet, row, baseUrl);
-      }
-    });
+    // 2. Valores por defecto (A, B, I, J, K) en una sola escritura por bloque
+    const rows = sheet.getRange(2, 1, total, COL.PAGO).getValues().map(withRowDefaults);
+    sheet.getRange(2, COL.CODIGO, total, 2).setValues(rows.map((row) => row.slice(0, 2)));
+    sheet.getRange(2, COL.ENVIO, total, 3).setValues(rows.map((row) => row.slice(COL.ENVIO - 1, COL.PAGO)));
+
+    // 3. Fórmulas F, G, H y L en bloque
+    const formulas = rows.map((row, idx) =>
+      rowHasGuestData(row) ? buildRowFormulas(idx + 2) : { formulaF: '', formulaG: '', formulaH: '', formulaL: '' }
+    );
+    sheet
+      .getRange(2, COL.NOMBRE, total, 3)
+      .setFormulas(formulas.map(({ formulaF, formulaG, formulaH }) => [formulaF, formulaG, formulaH]));
+    sheet.getRange(2, COL.URL_WA, total, 1).setFormulas(formulas.map(({ formulaL }) => [formulaL]));
   }
 
+  // 4. Tablero "Resumen Convivio" con rangos dinámicos
   updateSummaryDashboard(ss);
+  ss.toast('Filas, fórmulas y tablero actualizados.', '🎄 Convivio IAFCJ');
 }
 
 const updateSummaryDashboard = (ss) => {
@@ -394,19 +534,4 @@ const updateSummaryDashboard = (ss) => {
   ];
 
   formulas.forEach(([cell, formula]) => resumen.getRange(cell).setFormula(formula));
-};
-
-// ============================================================================
-// UTILIDAD DE URL BASE
-// ============================================================================
-const resolveBaseInvitationUrl = (candidata) => {
-  const props = PropertiesService.getScriptProperties();
-  if (INVITACION_WEB_URL.trim() !== '') {
-    return INVITACION_WEB_URL.trim();
-  }
-  if (candidata && /^https?:\/\//i.test(candidata) && !/localhost|127\.0\.0\.1/i.test(candidata)) {
-    props.setProperty('INVITACION_WEB_URL', candidata.trim());
-    return candidata.trim();
-  }
-  return props.getProperty('INVITACION_WEB_URL') || '';
 };

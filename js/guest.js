@@ -68,9 +68,15 @@
     }
   };
 
+  // Igual que el "Mensaje general" de la hoja: sin identidad, se omite "Esta invitación es personal."
+  const syncPersonalNote = ({ guest, phone }) => {
+    document.getElementById('personal-note-lead')?.classList.toggle('hidden', !(guest || phone));
+  };
+
   const applyGuestIdentity = ({ guest, phone }) => {
     renderGreeting(document.getElementById('personal-greeting-text'), guest);
     syncIdentityBox({ guest, phone });
+    syncPersonalNote({ guest, phone });
   };
 
   const initUrlParams = () => {
