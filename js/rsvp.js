@@ -3,13 +3,21 @@
 
   const getBaseUrl = () => window.location.origin + window.location.pathname;
 
-  const postToAppsScript = (payload) =>
-    fetch(App.config.APPS_SCRIPT_URL, {
+  const postToAppsScript = async (payload) => {
+    const response = await fetch(App.config.APPS_SCRIPT_URL, {
       method: 'POST',
-      mode: 'no-cors',
       headers: { 'Content-Type': 'text/plain;charset=utf-8' },
       body: JSON.stringify(payload),
     });
+    if (!response.ok) {
+      throw new Error(`HTTP ${response.status}`);
+    }
+    const result = await response.json();
+    if (result?.status === 'error') {
+      throw new Error(result.mensaje || 'Error en Apps Script');
+    }
+    return result;
+  };
 
   const buildStatusQueryUrl = ({ invitado, telefono }) => {
     const params = new URLSearchParams();

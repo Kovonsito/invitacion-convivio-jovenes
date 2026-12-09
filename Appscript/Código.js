@@ -157,10 +157,12 @@ const fillMissingGuestData = (sheet, rowNumber, rowValues, { invitadoOriginal, t
 
 const applyGuestAction = (sheet, rowNumber, { accion, valor }) => {
   if (accion === 'confirmacion') {
-    sheet.getRange(rowNumber, 10).setValue(valor); // Columna J: Confirmación
+    sheet.getRange(rowNumber, 9).setValue('Enviado'); // Columna I: Marca como enviada
+    sheet.getRange(rowNumber, 10).setValue(valor);    // Columna J: Confirmación
     return;
   }
   if (accion === 'pago') {
+    sheet.getRange(rowNumber, 9).setValue('Enviado');     // Columna I: Marca como enviada
     sheet.getRange(rowNumber, 10).setValue('Confirmado'); // Columna J: Asegura confirmación
     sheet.getRange(rowNumber, 11).setValue(valor);        // Columna K: Pago ($200)
   }
@@ -281,7 +283,8 @@ const buildRowFormulas = (r, baseUrl) => {
     `"📍 *Lugar:* Calle Brillante #14, Col. El Pedregal" & CHAR(10) & ` +
     `"🎁 *Dinámica:* Trae un regalo sorpresa para intercambio" & CHAR(10) & ` +
     `"🎉 *Tema:* ¡Navideño!" & CHAR(10) & ` +
-    `"💵 *Cooperación:* $200 por persona"` +
+    `"💵 *Cooperación:* $200 por persona" & CHAR(10) & ` +
+    `"🗓️ *Fecha límite de pago:* Viernes 11 de Diciembre (para tener margen de preparar todo lo necesario y ofrecer lo mejor a cada invitado)"` +
     bloqueLinkWeb +
     ` & CHAR(10) & CHAR(10) & "💳 *Datos de pago para la cooperación:*" & CHAR(10) & CHAR(10) & ` +
     `"*Opción 1 - Mercado Pago W / Dimo®*" & CHAR(10) & ` +
@@ -294,7 +297,8 @@ const buildRowFormulas = (r, baseUrl) => {
     `"• Tarjeta: 4169160649804771" & CHAR(10) & ` +
     `"• Beneficiario: Alma Daniela Coutiño" & CHAR(10) & ` +
     `"• Institución: BanCoppel" & CHAR(10) & CHAR(10) & ` +
-    `"¡Esperamos contar contigo para celebrar juntos! 🙌"` +
+    `"¡Esperamos contar contigo para celebrar juntos! 🙌" & CHAR(10) & CHAR(10) & ` +
+    `"📌 _Nota: Esta invitación es personal. Si gustas invitar a alguien más, compárteme sus datos para hacerle llegar su invitación de forma personal._"` +
     `), "📲 Enviar a " & IF(F${r}<>"", F${r}, G${r}))`;
 
   const formulaL =
