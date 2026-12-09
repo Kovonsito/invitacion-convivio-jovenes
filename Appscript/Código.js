@@ -24,7 +24,7 @@ const DEFAULT_TEMPLATE = [
   '🎉 *Tema:* ¡Navideño!',
   '💵 *Cooperación:* $200 por persona',
   '',
-  '🗓️ *Fecha límite de pago:* Viernes 11 de Diciembre. Esto nos permitirá tener el margen necesario para preparar todo con cariño y ofrecer lo mejor a cada uno de nuestros invitados.',
+  '🗓️ *Fecha límite de pago:* Viernes 11 de Diciembre (también puedes pagar en efectivo ese viernes en la célula). Esto nos permitirá tener el margen necesario para preparar todo con cariño y ofrecer lo mejor a cada uno de nuestros invitados.',
   '',
   '✨ *Abre tu invitación, confirma tu asistencia y consulta los datos de pago aquí:*',
   '{enlace}',
