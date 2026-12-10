@@ -43,6 +43,21 @@
   <!-- Nieve invernal sutil -->
   <canvas id="snow-canvas"></canvas>
 
+  <!-- Pantalla de bienvenida: el toque del usuario permite iniciar la música -->
+  <div id="intro-overlay" class="intro-overlay" role="dialog" aria-label="Abrir invitación">
+    <div class="intro-content">
+      <div class="intro-gift" aria-hidden="true">🎁</div>
+      <p class="intro-kicker">Red de Jóvenes 1ra IAFCJ</p>
+      <h2 class="intro-title">Tienes una invitación</h2>
+      <button type="button" id="btn-open-invitation" class="btn-gold intro-btn">✨ Abrir invitación 🎄</button>
+      <p class="intro-hint">🔊 Con música navideña</p>
+    </div>
+  </div>
+  <noscript><style>#intro-overlay{display:none!important}</style></noscript>
+
+  <!-- Control de música -->
+  <button type="button" id="btn-music-toggle" class="music-toggle hidden" aria-label="Silenciar música" title="Música">🔊</button>
+
   <!-- Notificación Toast flotante -->
   <div id="toast"
     class="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 pointer-events-none opacity-0 translate-y-4 transition-all duration-300">
@@ -279,7 +294,7 @@
             <div>
               <p class="font-heading font-bold text-white text-base leading-snug">Dinámica:</p>
               <p class="font-semibold text-white/95 text-[15px] sm:text-base leading-snug">
-                Trae un regalo como minimo de $100 </br> pesos para el intercambio
+                Intercambio sorpresa <span class="text-gold-300">(opcional)</span>:<br />regalo sorpresa de mínimo $100<br />+ un regalo de broma (sin costo mínimo).<br /><span class="text-xs font-medium text-slate-300">Participar es solo para quien quiera; no es obligatorio. Lo decides abajo en la invitación.</span>
               </p>
             </div>
           </div>
@@ -446,6 +461,42 @@
     <!-- =========================================================
          3. DATOS DE PAGO (ÚNICA SECCIÓN)
          ========================================================= -->
+    <section id="seccion-intercambio" class="poster-card rounded-3xl p-5 sm:p-7 space-y-4">
+      <div class="flex items-center gap-3 border-b border-gold-400/20 pb-3.5">
+        <div class="w-10 h-10 rounded-xl bg-gold-400/15 border border-gold-400/35 flex items-center justify-center text-xl shrink-0">🎁</div>
+        <div>
+          <h2 class="font-heading font-bold text-lg sm:text-xl text-gold-300">Intercambio sorpresa</h2>
+          <p class="text-xs text-slate-300">Es opcional: participa solo si quieres</p>
+        </div>
+      </div>
+
+      <p class="text-sm text-slate-200 leading-relaxed">
+        <strong class="text-white">No es obligatorio participar.</strong> Si quieres entrarle al intercambio, lleva:
+      </p>
+      <ul class="text-sm text-slate-200 space-y-1.5 list-none">
+        <li>🎁 <strong class="text-white">Regalo sorpresa:</strong> de mínimo <strong class="text-gold-300">$100</strong>.</li>
+        <li>🤡 <strong class="text-white">Regalo de broma:</strong> sin importar el precio.</li>
+      </ul>
+
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <button type="button" id="btn-swap-yes"
+          class="w-full btn-gold py-3.5 px-4 rounded-xl font-heading font-extrabold text-sm sm:text-base flex items-center justify-center gap-2">
+          <span>🎁 Sí, participo</span>
+        </button>
+        <button type="button" id="btn-swap-no"
+          class="w-full py-3.5 px-4 rounded-xl bg-midnight-950/90 hover:bg-coral-700/40 border border-coral-500/50 text-white font-heading font-bold text-sm sm:text-base flex items-center justify-center gap-2 transition">
+          <span>🙅 No participo</span>
+        </button>
+      </div>
+
+      <div id="swap-details" class="hidden p-3 rounded-2xl bg-midnight-950/70 border border-gold-400/30 text-xs sm:text-sm text-gold-200 text-center">
+        Lleva tu regalo sorpresa (mín. $100) y un regalo de broma. ¡Será muy divertido! 🎄
+      </div>
+      <div id="swap-feedback"
+        class="hidden p-3.5 rounded-2xl bg-pine-800/85 border border-emerald-400/45 text-emerald-100 text-xs sm:text-sm font-semibold text-center">
+      </div>
+    </section>
+
     <section id="seccion-datos-pago" class="poster-card rounded-3xl p-5 sm:p-7 space-y-4">
       <div class="flex items-center gap-3 border-b border-gold-400/20 pb-3.5">
         <div
@@ -618,6 +669,7 @@
   <script defer src="js/rsvp.js"></script>
   <script defer src="js/countdown.js"></script>
   <script defer src="js/snow.js"></script>
+  <script defer src="js/music.js"></script>
   <script defer src="js/main.js"></script>
 </body>
 

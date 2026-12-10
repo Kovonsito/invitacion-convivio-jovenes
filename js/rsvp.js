@@ -63,7 +63,38 @@
     });
   };
 
-  const applyGuestState = ({ invitado, confirmacion = 'Pendiente', pago = 'Pendiente' }) => {
+  const applySwapState = (intercambio, confirmacion) => {
+    const section = document.getElementById('seccion-intercambio');
+    section?.classList.toggle('hidden', confirmacion === 'No asiste');
+    if (intercambio === undefined) return;
+
+    const btnYes = document.getElementById('btn-swap-yes');
+    const btnNo = document.getElementById('btn-swap-no');
+    const feedback = document.getElementById('swap-feedback');
+    const details = document.getElementById('swap-details');
+    const selected = intercambio === 'Participa' ? btnYes : intercambio === 'No participa' ? btnNo : null;
+
+    [btnYes, btnNo].forEach((btn) => {
+      if (!btn) return;
+      btn.classList.toggle('rsvp-selected', btn === selected);
+      btn.classList.toggle('rsvp-dimmed', Boolean(selected) && btn !== selected);
+      btn.setAttribute('aria-pressed', btn === selected ? 'true' : 'false');
+    });
+
+    details?.classList.toggle('hidden', intercambio !== 'Participa');
+    if (!feedback) return;
+    if (intercambio === 'Participa') {
+      feedback.classList.remove('hidden');
+      feedback.innerHTML = '🎁 <strong>¡Participas en el intercambio!</strong> Recuerda llevar tu regalo sorpresa (mínimo $100) y un regalo de broma.';
+    } else if (intercambio === 'No participa') {
+      feedback.classList.remove('hidden');
+      feedback.innerHTML = '📌 <strong>Respuesta registrada:</strong> No participarás en el intercambio. ¡Igual te esperamos!';
+    } else {
+      feedback.classList.add('hidden');
+    }
+  };
+
+  const applyGuestState = ({ invitado, confirmacion = 'Pendiente', pago = 'Pendiente', intercambio }) => {
     const { escapeHtml } = App.utils;
     const rsvpFeedback = document.getElementById('rsvp-feedback');
     const paymentSection = document.getElementById('seccion-datos-pago');
@@ -72,6 +103,7 @@
     const btnPay = document.getElementById('btn-register-payment');
 
     updateRsvpButtonsStyle(confirmacion);
+    applySwapState(intercambio, confirmacion);
 
     // 1. Estado de confirmación de asistencia
     if (confirmacion === 'Confirmado') {
@@ -126,6 +158,7 @@
       applyGuestState({
         invitado: resolvedName,
         confirmacion: result.confirmacion,
+        intercambio: result.intercambio,
         pago: result.pago,
       });
     } catch {
@@ -167,6 +200,30 @@
       }
     });
   };
+  const submitSwap = async (valor) => {
+    const guestData = requireGuestData();
+    if (!guestData) return;
+
+    const buttons = [document.getElementById('btn-swap-yes'), document.getElementById('btn-swap-no')];
+    const previous = document.querySelector('#btn-swap-yes.rsvp-selected')
+      ? 'Participa'
+      : document.querySelector('#btn-swap-no.rsvp-selected') ? 'No participa' : 'Pendiente';
+
+    // UI optimista
+    applySwapState(valor, 'Confirmado');
+
+    await withButtonsDisabled(buttons, async () => {
+      try {
+        await postToAppsScript({ ...guestData, accion: 'intercambio', valor });
+        App.guest.saveGuestIdentity(guestData);
+        App.utils.showToast(valor === 'Participa' ? '¡Anotado en el intercambio!' : '¡Respuesta registrada!');
+      } catch {
+        applySwapState(previous, 'Confirmado');
+        App.utils.showToast('Error de conexión, intenta de nuevo');
+      }
+    });
+  };
+
   const submitPayment = async () => {
     const guestData = requireGuestData();
     if (!guestData) return;
@@ -220,6 +277,8 @@
     const bindings = [
       ['btn-rsvp-yes', () => submitRsvp('Confirmado')],
       ['btn-rsvp-no', () => submitRsvp('No asiste')],
+      ['btn-swap-yes', () => submitSwap('Participa')],
+      ['btn-swap-no', () => submitSwap('No participa')],
       ['btn-register-payment', submitPayment],
       ['btn-whatsapp-receipt', openWhatsAppReceipt],
     ];

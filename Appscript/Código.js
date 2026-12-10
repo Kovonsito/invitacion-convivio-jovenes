@@ -20,7 +20,7 @@ const DEFAULT_TEMPLATE = [
   '📅 *Fecha:* Sábado 12 de Diciembre del 2026',
   '⏰ *Hora:* A partir de las 7:00 PM',
   '📍 *Lugar:* Calle Brillante #14, Col. El Pedregal',
-  '🎁 *Dinámica:* Trae un regalo sorpresa para intercambio',
+  '🎁 *Intercambio sorpresa (opcional):* NO es obligatorio, es solo para quien quiera participar. Si participas, lleva un *regalo sorpresa de mínimo $100* y un *regalo de broma* (sin importar el precio). Tú eliges en la invitación si participas o no.',
   '🎉 *Tema:* ¡Navideño!',
   '💵 *Cooperación:* $200 por persona',
   '',
@@ -48,6 +48,7 @@ const COL = {
   CONFIRMACION: 10, // J: Confirmación
   PAGO: 11,      // K: Pago ($200)
   URL_WA: 12,    // L: URL de WhatsApp (fórmula auxiliar)
+  INTERCAMBIO: 13, // M: Intercambio sorpresa (Pendiente / Participa / No participa)
 };
 
 const ESTADO = {
@@ -56,6 +57,8 @@ const ESTADO = {
   CONFIRMADO: 'Confirmado',
   NO_ASISTE: 'No asiste',
   PAGADO: 'Pagado',
+  PARTICIPA: 'Participa',
+  NO_PARTICIPA: 'No participa',
 };
 
 // ============================================================================
@@ -116,7 +119,7 @@ const findGuestRowNumber = (rows, { invitadoBusqueda, telefonoLimpio }) => {
   return matchIndex === -1 ? -1 : matchIndex + 2;
 };
 
-const readGuestRows = (sheet) => sheet.getRange(1, 1, Math.max(sheet.getLastRow(), 1), COL.PAGO).getValues();
+const readGuestRows = (sheet) => sheet.getRange(1, 1, Math.max(sheet.getLastRow(), 1), COL.INTERCAMBIO).getValues();
 
 // ============================================================================
 // ESTADO "ENVIADO" (COLUMNA I)
@@ -166,6 +169,7 @@ function doGet(e) {
       telefono: cleanDigits(row[COL.WHATSAPP - 1]),
       confirmacion: (row[COL.CONFIRMACION - 1] || ESTADO.PENDIENTE).toString().trim(),
       pago: (row[COL.PAGO - 1] || ESTADO.PENDIENTE).toString().trim(),
+      intercambio: (row[COL.INTERCAMBIO - 1] || ESTADO.PENDIENTE).toString().trim(),
     });
   } catch (err) {
     return jsonResponse({ status: 'error', mensaje: err.toString() });
@@ -235,6 +239,13 @@ const fillMissingGuestData = (sheet, rowNumber, rowValues, { invitadoOriginal, t
  * - pago         → I: Enviado, J: Confirmado,     K: Pagado
  */
 const applyGuestAction = (sheet, rowNumber, { accion, valor }) => {
+  if (accion === 'intercambio') {
+    if ([ESTADO.PARTICIPA, ESTADO.NO_PARTICIPA].includes(valor)) {
+      sheet.getRange(rowNumber, COL.INTERCAMBIO).setValue(valor);
+    }
+    return;
+  }
+
   const range = sheet.getRange(rowNumber, COL.ENVIO, 1, 3);
   const [, , pagoActual] = range.getValues()[0];
 
@@ -256,6 +267,7 @@ function onOpen() {
     .createMenu('🎄 Convivio IAFCJ')
     .addItem('Adecuar filas, fórmulas y tablero ahora', 'adecuarHojaCompleta')
     .addItem('Marcar filas seleccionadas como "Enviado"', 'marcarSeleccionComoEnviado')
+    .addItem('Actualizar texto del mensaje de WhatsApp', 'actualizarPlantillaMensaje')
     .addToUi();
 }
 
@@ -296,6 +308,17 @@ function marcarSeleccionComoEnviado() {
   envioRange.setValues(updated);
 
   ss.toast(`${updated.length} fila(s) revisadas.`, '🎄 Convivio IAFCJ');
+}
+
+/**
+ * Reemplaza el texto de la hoja Configuración (B3) por DEFAULT_TEMPLATE.
+ * Necesario porque la plantilla solo se copia a la hoja la primera vez.
+ */
+function actualizarPlantillaMensaje() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  ensureConfig(ss);
+  ss.getRangeByName(NR_PLANTILLA).setValue(DEFAULT_TEMPLATE);
+  ss.toast('Plantilla del mensaje actualizada en la hoja Configuración.', '🎄 Convivio IAFCJ');
 }
 
 function onEdit(e) {
@@ -413,6 +436,7 @@ const createGuestRow = (sheet, nombre, telefonoLimpio) => {
   sheet
     .getRange(newRow, COL.ENVIO, 1, 3)
     .setValues([[ESTADO.PENDIENTE, ESTADO.PENDIENTE, ESTADO.PENDIENTE]]);
+  sheet.getRange(newRow, COL.INTERCAMBIO).setValue(ESTADO.PENDIENTE);
   applyRowFormulas(sheet, newRow);
 
   return newRow;
@@ -427,6 +451,7 @@ const withRowDefaults = (row) => {
     [COL.ENVIO, ESTADO.PENDIENTE],
     [COL.CONFIRMACION, ESTADO.PENDIENTE],
     [COL.PAGO, ESTADO.PENDIENTE],
+    [COL.INTERCAMBIO, ESTADO.PENDIENTE],
   ];
   defaults
     .filter(([col]) => next[col - 1] === '')
@@ -435,7 +460,7 @@ const withRowDefaults = (row) => {
 };
 
 const ensureRowStructure = (sheet, row) => {
-  const values = sheet.getRange(row, 1, 1, COL.PAGO).getValues()[0];
+  const values = sheet.getRange(row, 1, 1, COL.INTERCAMBIO).getValues()[0];
   if (!rowHasGuestData(values)) return;
 
   if (row > 2) {
@@ -445,6 +470,7 @@ const ensureRowStructure = (sheet, row) => {
   const next = withRowDefaults(values);
   sheet.getRange(row, COL.CODIGO, 1, 2).setValues([next.slice(0, 2)]);
   sheet.getRange(row, COL.ENVIO, 1, 3).setValues([next.slice(COL.ENVIO - 1, COL.PAGO)]);
+  sheet.getRange(row, COL.INTERCAMBIO).setValue(next[COL.INTERCAMBIO - 1]);
   applyRowFormulas(sheet, row);
 };
 
@@ -467,14 +493,17 @@ function adecuarHojaCompleta() {
       { col: COL.ENVIO, options: [ESTADO.PENDIENTE, ESTADO.ENVIADO] },
       { col: COL.CONFIRMACION, options: [ESTADO.PENDIENTE, ESTADO.CONFIRMADO, ESTADO.NO_ASISTE] },
       { col: COL.PAGO, options: [ESTADO.PENDIENTE, ESTADO.PAGADO] },
+      { col: COL.INTERCAMBIO, options: [ESTADO.PENDIENTE, ESTADO.PARTICIPA, ESTADO.NO_PARTICIPA] },
     ].forEach(({ col, options }) => {
       sheet.getRange(2, col, total, 1).setDataValidation(buildListRule(options));
     });
 
     // 2. Valores por defecto (A, B, I, J, K) en una sola escritura por bloque
-    const rows = sheet.getRange(2, 1, total, COL.PAGO).getValues().map(withRowDefaults);
+    const rows = sheet.getRange(2, 1, total, COL.INTERCAMBIO).getValues().map(withRowDefaults);
     sheet.getRange(2, COL.CODIGO, total, 2).setValues(rows.map((row) => row.slice(0, 2)));
     sheet.getRange(2, COL.ENVIO, total, 3).setValues(rows.map((row) => row.slice(COL.ENVIO - 1, COL.PAGO)));
+    sheet.getRange(2, COL.INTERCAMBIO, total, 1).setValues(rows.map((row) => [row[COL.INTERCAMBIO - 1]]));
+    sheet.getRange(1, COL.INTERCAMBIO).setValue('Intercambio sorpresa').setFontWeight('bold');
 
     // 3. Fórmulas F, G, H y L en bloque
     const formulas = rows.map((row, idx) =>
