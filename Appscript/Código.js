@@ -5,6 +5,9 @@ const SHEET_INVITADOS = 'Jóvenes 1ra. IAFCJ Tepic';
 const SHEET_RESUMEN = 'Resumen Convivio';
 const SHEET_CONFIG = 'Configuración';
 
+// Correo que recibe los avisos. Si lo dejas vacío, se usa el correo de la cuenta dueña del script.
+const NOTIFY_EMAIL = '';
+
 // Rangos con nombre (fuente única de verdad, editables desde la hoja "Configuración")
 const NR_URL = 'URL_INVITACION';
 const NR_PLANTILLA = 'PLANTILLA_MENSAJE';
@@ -161,6 +164,7 @@ function doGet(e) {
     markAsSent(sheet, rowNumber);
 
     const row = rows[rowNumber - 1];
+    notifyFirstOpen(rowNumber, (row[COL.NOMBRE - 1] || row[COL.NOMBRE_GUARDADO - 1] || '').toString().trim(), cleanDigits(row[COL.WHATSAPP - 1]));
     return jsonResponse({
       status: 'ok',
       found: true,
@@ -195,6 +199,7 @@ function doPost(e) {
     if (payload.accion === 'intercambio') ensureSwapColumn(sheet);
     if (rowNumber !== -1) {
       applyGuestAction(sheet, rowNumber, payload);
+      notifyGuestAction(payload, rowNumber);
     }
 
     if (isNew) {
@@ -208,6 +213,71 @@ function doPost(e) {
   } finally {
     lock.releaseLock();
   }
+}
+
+// ============================================================================
+// NOTIFICACIONES POR CORREO
+// ============================================================================
+const getNotifyEmail = () => NOTIFY_EMAIL || Session.getEffectiveUser().getEmail();
+
+const sendNotification = (subject, lines) => {
+  try {
+    MailApp.sendEmail({
+      to: getNotifyEmail(),
+      subject: '🎄 Convivio IAFCJ: ' + subject,
+      body: lines.concat(['', 'Hora: ' + Utilities.formatDate(new Date(), 'America/Mazatlan', 'dd/MM/yyyy HH:mm')]).join('\n'),
+    });
+  } catch (err) {
+    // Un fallo de correo (cuota o permisos) nunca debe romper la invitación
+    console.error('No se pudo enviar el correo: ' + err);
+  }
+};
+
+/** Avisa solo la PRIMERA vez que cada invitado abre su enlace (evita correos repetidos). */
+const notifyFirstOpen = (rowNumber, nombre, telefono) => {
+  const props = PropertiesService.getScriptProperties();
+  const key = 'abrio_' + (telefono || nombre || rowNumber);
+  if (props.getProperty(key)) return;
+  props.setProperty(key, '1');
+  sendNotification('👀 ' + (nombre || telefono) + ' abrió su invitación', [
+    (nombre || 'Un invitado') + ' acaba de abrir el enlace de la invitación.',
+    'Teléfono: ' + (telefono || 'no registrado'),
+    'Fila en la hoja: ' + rowNumber,
+  ]);
+};
+
+const describeGuestAction = ({ accion, valor }) => {
+  if (accion === 'confirmacion') {
+    return valor === ESTADO.CONFIRMADO
+      ? { subject: '✅ confirmó asistencia', detail: 'CONFIRMÓ que asistirá al convivio.' }
+      : { subject: '❌ no asistirá', detail: 'DECLINÓ: no podrá asistir al convivio.' };
+  }
+  if (accion === 'intercambio') {
+    return valor === ESTADO.PARTICIPA
+      ? { subject: '🎁 participa en el intercambio', detail: 'ACEPTÓ participar en el intercambio sorpresa.' }
+      : { subject: '🙅 no participa en el intercambio', detail: 'NO participará en el intercambio sorpresa.' };
+  }
+  if (accion === 'pago') {
+    return { subject: '💸 registró su pago', detail: 'Indicó que YA REALIZÓ su pago de $200 (verifica la transferencia).' };
+  }
+  return null;
+};
+
+const notifyGuestAction = (payload, rowNumber) => {
+  const info = describeGuestAction(payload);
+  if (!info) return;
+  const nombre = payload.invitadoOriginal || payload.telefonoLimpio || 'Un invitado';
+  sendNotification(nombre + ' ' + info.subject, [
+    nombre + ' ' + info.detail,
+    'Teléfono: ' + (payload.telefonoLimpio || 'no registrado'),
+    'Fila en la hoja: ' + rowNumber,
+  ]);
+};
+
+/** Ejecútala una vez desde el editor (o el menú) para autorizar el envío de correos y probar. */
+function probarNotificacion() {
+  sendNotification('prueba de notificaciones', ['Si recibes este correo, los avisos funcionan correctamente. ✅']);
+  SpreadsheetApp.getActiveSpreadsheet().toast('Correo de prueba enviado a ' + getNotifyEmail(), '🎄 Convivio IAFCJ');
 }
 
 const resolveGuestRow = (ss, sheet, rows, existingRow, payload) => {
@@ -269,6 +339,7 @@ function onOpen() {
     .addItem('Adecuar filas, fórmulas y tablero ahora', 'adecuarHojaCompleta')
     .addItem('Marcar filas seleccionadas como "Enviado"', 'marcarSeleccionComoEnviado')
     .addItem('Actualizar texto del mensaje de WhatsApp', 'actualizarPlantillaMensaje')
+    .addItem('Enviar correo de prueba (notificaciones)', 'probarNotificacion')
     .addToUi();
 }
 
