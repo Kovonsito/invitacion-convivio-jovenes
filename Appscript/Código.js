@@ -23,7 +23,7 @@ const DEFAULT_TEMPLATE = [
   '📅 *Fecha:* Sábado 12 de Diciembre del 2026',
   '⏰ *Hora:* A partir de las 7:00 PM',
   '📍 *Lugar:* Calle Brillante #14, Col. El Pedregal',
-  '🎁 *Intercambio sorpresa (opcional):* NO es obligatorio, es solo para quien quiera participar. Si participas, lleva un *regalo sorpresa de mínimo $100* y un *regalo de broma* (sin importar el precio). Tú eliges en la invitación si participas o no.',
+  '🎁 *Aclaración o dudas — Intercambio sorpresa (opcional, no es obligatorio, es solo para quien quiera participar):* Si participas, lleva un *regalo sorpresa de mínimo $100 pesos* y un *regalo de broma*, sin importar el precio. Tú eliges en la invitación si participas o no.',
   '🎉 *Tema:* ¡Navideño!',
   '💵 *Cooperación:* $200 por persona',
   '',
@@ -390,9 +390,8 @@ function actualizarPlantillaMensaje() {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   ensureConfig(ss);
   ss.getRangeByName(NR_PLANTILLA).setValue(DEFAULT_TEMPLATE);
-  const guests = ss.getSheetByName(SHEET_INVITADOS);
-  if (guests) ensureSwapColumn(guests);
-  ss.toast('Plantilla actualizada y columna Intercambio lista.', '🎄 Convivio IAFCJ');
+  adecuarHojaCompleta();
+  ss.toast('Plantilla, fórmulas (H y L) y columna Intercambio actualizadas.', '🎄 Convivio IAFCJ');
 }
 
 function onEdit(e) {
