@@ -552,6 +552,10 @@ function adecuarHojaCompleta() {
   const sheet = ss.getSheetByName(SHEET_INVITADOS);
   if (!sheet) return;
 
+  if (sheet.getMaxColumns() < COL.INTERCAMBIO) {
+    sheet.insertColumnsAfter(sheet.getMaxColumns(), COL.INTERCAMBIO - sheet.getMaxColumns());
+  }
+
   ensureConfig(ss);
 
   const lastRow = sheet.getLastRow();
@@ -600,6 +604,9 @@ function adecuarHojaCompleta() {
  * valor "Pendiente" en filas con datos y lista desplegable.
  */
 const ensureSwapColumn = (sheet) => {
+  if (sheet.getMaxColumns() < COL.INTERCAMBIO) {
+    sheet.insertColumnsAfter(sheet.getMaxColumns(), COL.INTERCAMBIO - sheet.getMaxColumns());
+  }
   const header = sheet.getRange(1, COL.INTERCAMBIO);
   sheet.getRange(1, COL.URL_WA).copyTo(header, SpreadsheetApp.CopyPasteType.PASTE_FORMAT, false);
   header.setValue('Intercambio sorpresa').setFontWeight('bold');
