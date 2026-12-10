@@ -192,6 +192,7 @@ function doPost(e) {
     const existingRow = findGuestRowNumber(rows, payload);
     const { rowNumber, isNew } = resolveGuestRow(ss, sheet, rows, existingRow, payload);
 
+    if (payload.accion === 'intercambio') ensureSwapColumn(sheet);
     if (rowNumber !== -1) {
       applyGuestAction(sheet, rowNumber, payload);
     }
@@ -318,7 +319,9 @@ function actualizarPlantillaMensaje() {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   ensureConfig(ss);
   ss.getRangeByName(NR_PLANTILLA).setValue(DEFAULT_TEMPLATE);
-  ss.toast('Plantilla del mensaje actualizada en la hoja Configuración.', '🎄 Convivio IAFCJ');
+  const guests = ss.getSheetByName(SHEET_INVITADOS);
+  if (guests) ensureSwapColumn(guests);
+  ss.toast('Plantilla actualizada y columna Intercambio lista.', '🎄 Convivio IAFCJ');
 }
 
 function onEdit(e) {
@@ -503,7 +506,6 @@ function adecuarHojaCompleta() {
     sheet.getRange(2, COL.CODIGO, total, 2).setValues(rows.map((row) => row.slice(0, 2)));
     sheet.getRange(2, COL.ENVIO, total, 3).setValues(rows.map((row) => row.slice(COL.ENVIO - 1, COL.PAGO)));
     sheet.getRange(2, COL.INTERCAMBIO, total, 1).setValues(rows.map((row) => [row[COL.INTERCAMBIO - 1]]));
-    sheet.getRange(1, COL.INTERCAMBIO).setValue('Intercambio sorpresa').setFontWeight('bold');
 
     // 3. Fórmulas F, G, H y L en bloque
     const formulas = rows.map((row, idx) =>
@@ -515,10 +517,39 @@ function adecuarHojaCompleta() {
     sheet.getRange(2, COL.URL_WA, total, 1).setFormulas(formulas.map(({ formulaL }) => [formulaL]));
   }
 
+  // 3b. Columna M "Intercambio sorpresa"
+  ensureSwapColumn(sheet);
+
   // 4. Tablero "Resumen Convivio" con rangos dinámicos
   updateSummaryDashboard(ss);
   ss.toast('Filas, fórmulas y tablero actualizados.', '🎄 Convivio IAFCJ');
 }
+
+/**
+ * Crea/repara la columna M: encabezado (con el formato del encabezado de L),
+ * valor "Pendiente" en filas con datos y lista desplegable.
+ */
+const ensureSwapColumn = (sheet) => {
+  const header = sheet.getRange(1, COL.INTERCAMBIO);
+  sheet.getRange(1, COL.URL_WA).copyTo(header, SpreadsheetApp.CopyPasteType.PASTE_FORMAT, false);
+  header.setValue('Intercambio sorpresa').setFontWeight('bold');
+
+  const lastRow = sheet.getLastRow();
+  if (lastRow < 2) return;
+  const total = lastRow - 1;
+
+  const range = sheet.getRange(2, COL.INTERCAMBIO, total, 1);
+  const guestRows = sheet.getRange(2, 1, total, COL.PAGO).getValues();
+  const current = range.getValues();
+  range.setValues(current.map(([v], i) => [v === '' && rowHasGuestData(guestRows[i]) ? ESTADO.PENDIENTE : v]));
+  range.setDataValidation(
+    SpreadsheetApp.newDataValidation()
+      .requireValueInList([ESTADO.PENDIENTE, ESTADO.PARTICIPA, ESTADO.NO_PARTICIPA], true)
+      .setAllowInvalid(false)
+      .build()
+  );
+  sheet.setColumnWidth(COL.INTERCAMBIO, 160);
+};
 
 const updateSummaryDashboard = (ss) => {
   const resumen = ss.getSheetByName(SHEET_RESUMEN);
