@@ -83,3 +83,10 @@ body {
   pointer-events: none;
   z-index: 1;
 }
+
+/* Estado de botones de confirmación (independiente de Tailwind CDN) */
+#btn-rsvp-yes, #btn-rsvp-no { transition: opacity 0.2s ease, box-shadow 0.2s ease, transform 0.2s ease; }
+#btn-rsvp-yes:disabled, #btn-rsvp-no:disabled { cursor: wait; }
+.rsvp-selected { box-shadow: 0 0 0 3px #fce08b, 0 0 18px rgba(252, 224, 139, 0.55) !important; transform: scale(1.02); }
+#btn-rsvp-no.rsvp-selected { box-shadow: 0 0 0 3px #e64a3b, 0 0 18px rgba(230, 74, 59, 0.55) !important; background: rgba(143, 31, 23, 0.55); }
+.rsvp-dimmed { opacity: 0.5; }

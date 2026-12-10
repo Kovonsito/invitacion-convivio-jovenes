@@ -55,16 +55,12 @@
     const btnNo = document.getElementById('btn-rsvp-no');
     if (!btnYes || !btnNo) return;
 
-    btnYes.classList.remove('ring-2', 'ring-gold-200', 'opacity-55');
-    btnNo.classList.remove('ring-2', 'ring-coral-500', 'opacity-55');
-
-    if (confirmacion === 'Confirmado') {
-      btnYes.classList.add('ring-2', 'ring-gold-200');
-      btnNo.classList.add('opacity-55');
-    } else if (confirmacion === 'No asiste') {
-      btnNo.classList.add('ring-2', 'ring-coral-500');
-      btnYes.classList.add('opacity-55');
-    }
+    const selected = confirmacion === 'Confirmado' ? btnYes : confirmacion === 'No asiste' ? btnNo : null;
+    [btnYes, btnNo].forEach((btn) => {
+      btn.classList.toggle('rsvp-selected', btn === selected);
+      btn.classList.toggle('rsvp-dimmed', Boolean(selected) && btn !== selected);
+      btn.setAttribute('aria-pressed', btn === selected ? 'true' : 'false');
+    });
   };
 
   const applyGuestState = ({ invitado, confirmacion = 'Pendiente', pago = 'Pendiente' }) => {
@@ -146,6 +142,16 @@
       document.getElementById('btn-rsvp-no'),
     ];
 
+    const alreadyPaid = document.getElementById('btn-register-payment')?.textContent.includes('Pago registrado');
+    const pago = alreadyPaid ? 'Pagado' : 'Pendiente';
+    const previous = document.querySelector('#btn-rsvp-yes.rsvp-selected')
+      ? 'Confirmado'
+      : document.querySelector('#btn-rsvp-no.rsvp-selected') ? 'No asiste' : 'Pendiente';
+
+    // UI optimista: se refleja la respuesta al instante, sin esperar a Apps Script
+    applyGuestState({ invitado: guestData.invitado, confirmacion: valor, pago });
+    document.getElementById('rsvp-feedback')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+
     await withButtonsDisabled(buttons, async () => {
       try {
         await postToAppsScript({
@@ -154,19 +160,13 @@
           valor,
         });
         App.guest.saveGuestIdentity(guestData);
-        const alreadyPaid = document.getElementById('btn-register-payment')?.textContent.includes('Pago registrado');
-        applyGuestState({
-          invitado: guestData.invitado,
-          confirmacion: valor,
-          pago: alreadyPaid ? 'Pagado' : 'Pendiente',
-        });
         App.utils.showToast(valor === 'Confirmado' ? '¡Asistencia registrada!' : '¡Respuesta registrada!');
       } catch {
+        applyGuestState({ invitado: guestData.invitado, confirmacion: previous, pago });
         App.utils.showToast('Error de conexión, intenta de nuevo');
       }
     });
   };
-
   const submitPayment = async () => {
     const guestData = requireGuestData();
     if (!guestData) return;
